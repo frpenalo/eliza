@@ -1,36 +1,114 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Eliza · asistente financiero personal
 
-## Getting Started
+Aplicación web privada, de un solo usuario, para saber cada semana cuánto dinero hay, cuánto se debe,
+qué vence y cuánto se puede gastar sin poner en riesgo la renta.
 
-First, run the development server:
+- Diseño y decisiones: [SPEC.md](SPEC.md)
+- Requerimientos completos (Fases 2 y 3): [docs/prompt-original.md](docs/prompt-original.md)
+
+## Stack
+
+Next.js 16 (App Router, Cache Components) · TypeScript · Tailwind 4 · Supabase (Postgres, Auth, RLS) · Zod · Vitest.
+Sin Firebase, sin Cloud Functions, sin librerías de UI de terceros.
+
+## Primera vez
+
+### 1. Supabase
+
+1. Crea un proyecto en [supabase.com](https://supabase.com). Verifica en qué organización lo creas.
+2. **Authentication → Providers → Email**: deja Email activado y desactiva *Allow new users to sign up*.
+   Eliza es de un solo usuario; el registro público queda cerrado.
+3. **Authentication → Users → Add user**: crea tu usuario con correo y contraseña (marca *Auto confirm*).
+4. **SQL Editor → New query**: pega el contenido completo de [`supabase/schema.sql`](supabase/schema.sql) y ejecútalo.
+   Crea tablas, políticas RLS, vistas, triggers de auditoría y las funciones atómicas.
+5. (Opcional) Datos de demostración: edita el correo al inicio de [`supabase/seed_demo.sql`](supabase/seed_demo.sql)
+   y ejecútalo. Crea un espacio llamado **DEMO · Personal** con cuentas, facturas y movimientos inventados.
+   Para quitarlo: `delete from spaces where name = 'DEMO · Personal';`
+
+### 2. Variables de entorno
+
+```bash
+cp .env.example .env.local
+```
+
+Rellena con los valores de **Project Settings → API**:
+
+| Variable | Qué es |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | URL del proyecto |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | clave `anon` / publishable |
+| `ELIZA_ALLOWED_EMAIL` | opcional; si está, cualquier otro correo es expulsado al entrar |
+
+### 3. Correr en local
+
+```bash
+npm install
+```
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre http://localhost:3000, entra con tu usuario y sigue el asistente de configuración
+(espacio → cuentas → facturas → sobres).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Comando | Qué hace |
+|---|---|
+| `npm run dev` | servidor de desarrollo |
+| `npm run build` | build de producción |
+| `npm test` | pruebas del motor de reparto, fechas y libro mayor |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run lint` | ESLint |
 
-## Learn More
+## Cómo funciona (resumen)
 
-To learn more about Next.js, take a look at the following resources:
+- **Cuentas**: cheques, ahorros y efectivo son activos; tarjetas y préstamos son pasivos con saldo negativo.
+- **Movimientos**: ingreso, gasto o transferencia (dos patas con el mismo `transfer_id`, sin categoría).
+  Pagar una tarjeta es una transferencia: baja la deuda y no cuenta como gasto.
+- **Sobres**: dinero ya reservado. Uno por factura, uno por gasto semanal (alimentación, transporte) y uno de ahorro.
+  Libre = En cuentas − Reservado.
+- **Cobré**: al registrar un ingreso, la regla de reparto (SPEC §3, `src/lib/engine/allocate.ts`) propone cuánto va a cada
+  sobre: parejo entre los cobros que faltan antes de cada vencimiento, por niveles (vivienda y servicios → deudas → gasto
+  semanal → ahorro → libre). La propuesta se edita y se confirma en una sola transacción SQL.
+- **Facturas**: ocurrencias pendientes, vencidas y pagadas. Pagar una genera el movimiento, la marca pagada y crea la siguiente.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Seguridad
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Registro público deshabilitado; un solo usuario creado a mano.
+- RLS en todas las tablas (`user_id = auth.uid()`); vistas con `security_invoker`.
+- `src/proxy.ts` protege todas las rutas salvo `/login` y aplica el candado de correo opcional.
+- Validación con Zod en el servidor; montos en centavos enteros.
+- Ids generados en el cliente para que un reintento no duplique un movimiento.
+- Registro de cambios en `audit_log` (cuentas, facturas, movimientos, asignaciones, ocurrencias).
+- Exportar todo en CSV y borrar todos los datos desde Ajustes.
 
-## Deploy on Vercel
+## Despliegue
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Vercel: importa el repositorio, define las tres variables de entorno y despliega. No hay cron ni servicios externos
+en la Fase 1. Decide antes en qué cuenta de Vercel vive el proyecto.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Estructura
+
+```
+src/
+  app/
+    (auth)/login/        entrada
+    setup/               asistente de configuración inicial
+    (app)/               pantallas con barra inferior
+      inicio/ cobre/ movimientos/ facturas/ cuentas/ ajustes/
+    api/export/          CSV de movimientos
+  components/            UI base, hojas de captura, barra inferior
+  lib/
+    engine/allocate.ts   regla de reparto (pura, probada)
+    dates.ts money.ts    semana viernes–jueves, centavos
+    ledger.ts            derivaciones puras (saldos, totales, fondos de sobres)
+    queries.ts           lecturas (server-only)
+    actions/             server actions con Zod
+    supabase/            clientes server y proxy
+    dal.ts               requireUser / requireSpace
+supabase/
+  schema.sql             esquema completo + RLS + RPCs
+  seed_demo.sql          datos de demostración (marcados DEMO)
+```
