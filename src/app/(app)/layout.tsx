@@ -1,4 +1,4 @@
-import { Settings } from "lucide-react";
+import { Gauge, Settings } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { requireSpace } from "@/lib/dal";
@@ -21,9 +21,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <SpaceName />
           </Suspense>
         </div>
-        <Link href="/ajustes" aria-label="Ajustes" className="rounded-full p-2 text-muted hover:bg-card">
-          <Settings size={20} />
-        </Link>
+        <div className="flex items-center">
+          <Link href="/credito" aria-label="Crédito" className="rounded-full p-2 text-muted hover:bg-card">
+            <Gauge size={20} />
+          </Link>
+          <Link href="/ajustes" aria-label="Ajustes" className="rounded-full p-2 text-muted hover:bg-card">
+            <Settings size={20} />
+          </Link>
+        </div>
       </header>
       <main className="flex-1 px-4 pt-4 pb-28">{children}</main>
       <BottomNav />

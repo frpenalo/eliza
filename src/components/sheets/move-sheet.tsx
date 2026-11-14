@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { moveOccurrence } from "@/lib/actions/bills";
+import { crossesReportableLine, lastSafePayDate } from "@/lib/credit";
 import { addDays, daysBetween, formatShort } from "@/lib/dates";
 import type { OccurrenceWithBill } from "@/lib/types";
 import { Button, ErrorText, Field, Input, Money, Sheet } from "@/components/ui";
@@ -50,6 +51,12 @@ function MoveForm({ occurrence, onClose, today }: { occurrence: OccurrenceWithBi
       <p className="text-xs text-muted">
         El vencimiento real no cambia. Eliza no sabe si este acreedor cobra recargo por pagar después: eso lo decides tú.
       </p>
+      {occurrence.bill.liability_account_id && payBy && crossesReportableLine(occurrence.due_date, payBy) && (
+        <p className="text-sm text-bad">
+          Con esta fecha el atraso llega a 30 días y el acreedor puede reportarlo al buró. El último día sin cruzar esa línea es el{" "}
+          {formatShort(lastSafePayDate(occurrence.due_date))}.
+        </p>
+      )}
       <ErrorText>{error}</ErrorText>
       <Button type="submit" size="lg" className="w-full" disabled={pending || !payBy}>
         {pending ? "Guardando…" : "Mover pago"}

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { totalUtilizationBps, utilizationBand } from "@/lib/credit";
 import { requireSpace } from "@/lib/dal";
 import { formatRange, formatShort, todayISO } from "@/lib/dates";
 import { payByDate } from "@/lib/ledger";
@@ -15,6 +16,17 @@ async function InicioContent() {
   const today = todayISO();
   const s = await getSummary(supabase, space.id, today);
   const noAccounts = s.accounts.length === 0;
+  const creditCards = s.accounts.filter((a) => a.type === "credit_card");
+  const utilBps = totalUtilizationBps(
+    creditCards.map((a) => ({
+      id: a.id,
+      name: a.name,
+      owedCents: -a.balance_cents,
+      limitCents: a.credit_limit_cents,
+      statementDay: a.statement_day ?? null,
+    })),
+  );
+  const utilTone = { good: "text-good", warn: "text-warn", bad: "text-bad" } as const;
 
   return (
     <div className="space-y-5">
@@ -74,6 +86,22 @@ async function InicioContent() {
           </p>
         </Card>
       </div>
+
+      {creditCards.length > 0 && (
+        <Link href="/credito" className="block">
+          <Card className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-muted">Utilización de crédito</p>
+              {utilBps === null ? (
+                <p className="mt-1 text-sm text-muted">Agrega los límites de tus tarjetas</p>
+              ) : (
+                <p className={`mt-1 text-xl font-semibold ${utilTone[utilizationBand(utilBps)]}`}>{Math.round(utilBps / 100)} %</p>
+              )}
+            </div>
+            <ArrowRight size={16} className="text-muted" />
+          </Card>
+        </Link>
+      )}
 
       {(s.overdue.length > 0 || s.negativeEnvelopes.length > 0) && (
         <section>

@@ -8,6 +8,7 @@ import type {
   AccountWithBalance,
   Bill,
   Category,
+  CreditScore,
   Envelope,
   EnvelopeWithFunds,
   OccurrenceWithBill,
@@ -80,6 +81,22 @@ export async function listPaidOccurrences(sb: ServerSupabase, spaceId: string, l
       .order("paid_at", { ascending: false })
       .limit(limit),
   ) as OccurrenceWithBill[];
+}
+
+/** Puntajes del más reciente al más antiguo. Null si la tabla todavía no existe en la base. */
+export async function listCreditScores(sb: ServerSupabase, spaceId: string): Promise<CreditScore[] | null> {
+  const res = await sb
+    .from("credit_scores")
+    .select("id, date, score, source")
+    .eq("space_id", spaceId)
+    .order("date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(24);
+  if (res.error) {
+    if (res.error.code === "PGRST205" || res.error.code === "42P01") return null;
+    throw new Error(res.error.message);
+  }
+  return res.data as CreditScore[];
 }
 
 export interface TransactionFilter {

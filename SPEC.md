@@ -112,13 +112,14 @@ Todas las tablas llevan `id uuid`, `user_id`, `space_id`, `created_at`, `updated
 | Tabla | Campos principales |
 |---|---|
 | `spaces` | name, kind (`personal`/`business`) |
-| `accounts` | name, type, institution, opening_balance_cents, verified_balance_cents, verified_at, credit_limit_cents, apr_bps, min_payment_cents, due_day, closed_at |
+| `accounts` | name, type, institution, opening_balance_cents, verified_balance_cents, verified_at, credit_limit_cents, apr_bps, min_payment_cents, due_day, statement_day (día de corte), closed_at |
 | `categories` | name, kind (`income`/`expense`), is_fixed, tier (1–3 para el reparto, null si no aplica), sort, archived |
 | `transactions` | account_id, date, amount_cents (con signo), payee, memo, category_id, envelope_id, transfer_id, source (`manual`/`assistant`/`voice`/`csv`), import_hash |
 | `bills` | name, category_id, amount_cents, frequency (`weekly`/`biweekly`/`monthly`/`yearly`/`once`), next_due, pay_from_account_id, liability_account_id, autopay, active |
 | `bill_occurrences` | bill_id, due_date, pay_by (fecha de pago planeada, opcional), amount_cents, status (`pending`/`paid`), transaction_id, paid_at |
 | `envelopes` | name, kind (`bill`/`spending`/`savings`), bill_id, category_id, weekly_target_cents, savings_pct_bps, sort |
 | `allocations` | income_transaction_id, envelope_id, amount_cents |
+| `credit_scores` | date, score (300 a 850), source |
 | `audit_log` | table_name, row_id, action, before, after, at (trigger en transactions, allocations, accounts, bills) |
 
 Fase 2 añade `assistant_conversations`, `weekly_summaries` e índice único `(space_id, import_hash)`
@@ -180,12 +181,67 @@ despliegue, datos de demostración separados en `supabase/seed_demo.sql` y marca
 - Proveedor de IA para la Fase 2.
 - Abrir un chat propio para Eliza en `C:\Users\frami\Proyectos\eliza`.
 
-## 9. Estado (6-nov-2026)
+## 9. Estado (14-nov-2026)
 
-Fase 1 construida: compila, typecheck y lint limpios, 28 pruebas en verde. Sin probar contra una base
-de datos real porque el proyecto de Supabase aún no existe. Limitaciones conocidas de esta versión:
+Fase 1 probada contra Supabase real y con su commit hecho. Etapa 1 de Crédito construida (§10), sin
+alertas todavía. Typecheck, lint, build de producción y 58 pruebas en verde.
+
+Pendiente de probar en pantalla con datos reales: mover un pago, un gasto, un pago de factura, un pago
+de tarjeta y la pantalla Crédito.
+
+Limitaciones conocidas:
 - Al avanzar una factura mensual del día 31 a un mes corto, la fecha se queda en el último día del mes
   siguiente y no vuelve al 31 (Postgres `+ interval '1 month'`).
 - Al borrar el movimiento que pagó una factura, la ocurrencia vuelve a pendiente pero la siguiente
   ocurrencia que ya se había generado se conserva; hay que borrarla a mano si sobra.
 - Las facturas no esenciales (suscripciones) se reparten en el nivel 2 junto con los mínimos de deuda.
+- Si Supabase no responde, la app lo trata como sesión cerrada y manda a la pantalla de entrada; lo que
+  estuviera a medio guardar se pierde.
+- No hay forma de pasar dinero ya reservado de un sobre a otro; para redistribuir un cobro hay que
+  borrarlo y registrarlo de nuevo.
+
+## 10. Crédito (decidido 14-nov-2026)
+
+Sección para cuidar y mejorar el puntaje de crédito con los datos que Eliza ya tiene. No es un módulo
+de deudas aparte: lee las mismas cuentas, facturas y ocurrencias. Se construye en tres etapas.
+
+**Etapa 1 · Pagos a tiempo y utilización (sin IA). Construida, salvo las alertas.**
+- Utilización = lo que se debe hoy entre el límite, por tarjeta y en total. Solo entran las tarjetas de
+  crédito con límite conocido; los préstamos no cuentan. Bandas: menos de 30 % bien, de 30 % a menos de
+  50 % atención, 50 % o más mal. La app usa el saldo de hoy; el buró ve el saldo del día de corte, y la
+  pantalla lo dice.
+- Día de corte (`accounts.statement_day`) por tarjeta. Con él se muestra cuánto pagar antes del próximo
+  corte para reportar 29 % o menos.
+- Dinero extra: se propone pagar primero la tarjeta de mayor utilización, lo necesario para llegar a la
+  meta, y seguir con la siguiente, hasta agotar el dinero libre. Es el orden que más baja la
+  utilización, no el que más ahorra en intereses (eso es Avalanche, Fase 3).
+- Línea de los 30 días: un atraso puede reportarse al buró cuando llega a 30 días después del
+  vencimiento real. Antes de eso puede haber recargo, pero no reporte. Las facturas de tarjetas y
+  préstamos muestran los días de atraso, y Mover pago avisa, sin bloquear, si la fecha elegida cruza
+  esa línea.
+- Historial de puntaje (`credit_scores`): el usuario anota fecha, puntaje y fuente.
+- Alertas diarias por Telegram, enviadas desde Supabase (pg_cron y pg_net) para que lleguen sin
+  desplegar la app. Pendiente: Francisco crea el bot.
+
+La lógica vive en `src/lib/credit.ts`, pura y probada en `src/lib/credit.test.ts`.
+
+**Etapa 2 · Reportes en PDF (con IA). Sin construir.** El usuario sube el PDF de un buró; la IA extrae
+cuentas, saldos, límites, pagos tardíos, colecciones y consultas; Eliza los cruza con sus propias
+cuentas y lista hallazgos con la página del reporte. Antes de construirla se reescribe §5:
+- El PDF se lee y no se guarda.
+- Nunca se almacenan SSN, fecha de nacimiento ni números de cuenta completos; solo los últimos cuatro
+  dígitos.
+- El reporte sí viaja al proveedor de IA para ser leído. Proveedor recomendado: Claude. Lo confirma
+  Francisco, junto con la API key.
+
+**Etapa 3 · Cartas de disputa y seguimiento. Sin construir.** Una carta por hallazgo, desde plantillas
+fijas con su cita legal: disputa al buró (FCRA §611), disputa directa al acreedor (§623), validación de
+deuda a un cobrador (FDCPA §809), dato de más de siete años (§605) y carta de buena voluntad. La IA
+redacta los hechos del caso; las citas legales nunca las genera el modelo. Se registra fecha de envío,
+plazo y respuesta.
+
+Reglas de toda la sección:
+- Solo se disputa lo inexacto, incompleto o no verificable. Eliza no genera disputas en masa de datos
+  correctos; para una tardanza real existe la carta de buena voluntad.
+- Es información, no asesoría legal.
+- Ningún servicio de pago se crea sin autorización de Francisco.

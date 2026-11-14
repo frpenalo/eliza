@@ -22,6 +22,8 @@ export interface Account {
   apr_bps: number | null;
   min_payment_cents: number | null;
   due_day: number | null;
+  /** Día de corte del estado de cuenta. Ausente en bases que aún no corrieron el SQL de Crédito. */
+  statement_day?: number | null;
   closed_at: string | null;
 }
 
@@ -121,3 +123,10 @@ export const FREQUENCY_LABEL: Record<Frequency, string> = {
   yearly: "Anual",
   once: "Una sola vez",
 };
+
+export interface CreditScore {
+  id: string;
+  date: string;
+  score: number;
+  source: string | null;
+}

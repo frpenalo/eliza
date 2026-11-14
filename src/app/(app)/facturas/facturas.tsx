@@ -3,6 +3,7 @@
 import { CalendarClock, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { deactivateBill } from "@/lib/actions/bills";
+import { daysLate } from "@/lib/credit";
 import { daysBetween, formatShort } from "@/lib/dates";
 import { payByDate } from "@/lib/ledger";
 import { FREQUENCY_LABEL, type Bill, type OccurrenceWithBill } from "@/lib/types";
@@ -45,6 +46,7 @@ export function Facturas({
     const pct = o.amount_cents > 0 ? Math.round((covered / o.amount_cents) * 100) : 0;
     const days = daysBetween(today, payByDate(o));
     const dueVerb = o.due_date < today ? "Venció" : "Vence";
+    const late = daysLate(o.due_date, today);
     return (
       <div className="px-4 py-3">
         <div className="flex items-start justify-between gap-3">
@@ -75,6 +77,12 @@ export function Facturas({
               {" · "}
               {FREQUENCY_LABEL[o.bill.frequency]}
               {o.bill.liability_account_id ? " · deuda" : ""}
+              {o.bill.liability_account_id && late > 0 ? (
+                <span className="text-bad">
+                  {" · "}
+                  {late} día{late === 1 ? "" : "s"} de atraso, a los 30 se reporta
+                </span>
+              ) : null}
             </p>
           </div>
           <Money cents={o.amount_cents} tone={tone} className="font-semibold" />

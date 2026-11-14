@@ -58,7 +58,7 @@ Abre http://localhost:3000, entra con tu usuario y sigue el asistente de configu
 |---|---|
 | `npm run dev` | servidor de desarrollo |
 | `npm run build` | build de producción |
-| `npm test` | pruebas del motor de reparto, fechas y libro mayor |
+| `npm test` | pruebas del motor de reparto, fechas, libro mayor y crédito |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
 
@@ -73,6 +73,9 @@ Abre http://localhost:3000, entra con tu usuario y sigue el asistente de configu
   sobre: parejo entre los cobros que faltan antes de cada vencimiento, por niveles (vivienda y servicios → deudas → gasto
   semanal → ahorro → libre). La propuesta se edita y se confirma en una sola transacción SQL.
 - **Facturas**: ocurrencias pendientes, vencidas y pagadas. Pagar una genera el movimiento, la marca pagada y crea la siguiente.
+  Un pago se puede mover a una fecha posterior sin cambiar el vencimiento real.
+- **Crédito** (ícono de medidor arriba a la derecha): utilización por tarjeta y total, cuánto pagar antes del corte,
+  días de atraso frente a la línea de los 30 días e historial de puntaje. Detalle en SPEC §10.
 
 ## Seguridad
 

@@ -41,10 +41,16 @@ create table if not exists public.accounts (
   apr_bps integer check (apr_bps is null or apr_bps >= 0),
   min_payment_cents bigint,
   due_day smallint check (due_day is null or due_day between 1 and 31),
+  -- día del mes en que cierra el estado de cuenta (tarjetas)
+  statement_day smallint check (statement_day is null or statement_day between 1 and 31),
   closed_at date,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- bases creadas antes de la sección Crédito
+alter table public.accounts
+  add column if not exists statement_day smallint check (statement_day is null or statement_day between 1 and 31);
 
 create table if not exists public.categories (
   id uuid primary key default gen_random_uuid(),
@@ -151,6 +157,18 @@ create table if not exists public.allocations (
   updated_at timestamptz not null default now()
 );
 
+-- historial de puntaje de crédito, anotado a mano
+create table if not exists public.credit_scores (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  space_id uuid not null references public.spaces(id) on delete cascade,
+  date date not null,
+  score smallint not null check (score between 300 and 850),
+  source text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.audit_log (
   id bigint generated always as identity primary key,
   user_id uuid not null,
@@ -176,7 +194,7 @@ create unique index if not exists transactions_import_hash_idx on public.transac
 do $$
 declare t text;
 begin
-  foreach t in array array['spaces','accounts','categories','bills','envelopes','transactions','bill_occurrences','allocations']
+  foreach t in array array['spaces','accounts','categories','bills','envelopes','transactions','bill_occurrences','allocations','credit_scores']
   loop
     execute format('drop trigger if exists %I_updated_at on public.%I', t, t);
     execute format('create trigger %I_updated_at before update on public.%I for each row execute function public.set_updated_at()', t, t);
@@ -219,7 +237,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['spaces','accounts','categories','bills','envelopes','transactions','bill_occurrences','allocations']
+  foreach t in array array['spaces','accounts','categories','bills','envelopes','transactions','bill_occurrences','allocations','credit_scores']
   loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists %I_owner on public.%I', t, t);
